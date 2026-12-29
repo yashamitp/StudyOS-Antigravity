@@ -1,0 +1,36 @@
+{
+  "name": "studyos",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web,worker -c blue,green,magenta \"npm run dev -w @studyos/api\" \"npm run dev -w @studyos/web\" \"npm run worker -w @studyos/api\"",
+    "dev:pg": "node scripts/local-pg.mjs",
+    "dev:mail": "node scripts/local-mail.mjs",
+    "db:generate": "npm run db:generate -w @studyos/db",
+    "db:migrate": "npm run db:migrate -w @studyos/db",
+    "db:push": "npm run db:push -w @studyos/db",
+    "db:seed:test": "npm run db:seed:test -w @studyos/db",
+    "build": "npm run build -w @studyos/shared && npm run build -w @studyos/domain && npm run build -w @studyos/db && npm run build -w @studyos/api && npm run build -w @studyos/web",
+    "typecheck": "npm run typecheck -w @studyos/shared && npm run typecheck -w @studyos/domain && npm run typecheck -w @studyos/api && npm run typecheck -w @studyos/web",
+    "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "playwright test",
+    "visual:capture": "node scripts/capture-visuals.mjs",
+    "visual:compare": "node studyos-reference/tools/compare.cjs artifacts/actual artifacts/diff",
+    "visual:check": "npm run visual:capture && npm run visual:compare"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1",
+    "concurrently": "^9.1.2",
+    "embedded-postgres": "^17.4.0-beta.1",
+    "pixelmatch": "7.2.0",
+    "pngjs": "7.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+.pgdata
+.pgdata-test
+uploads
+artifacts
+studyos-reference
+tests
+playwright-report
+test-results
+*.log

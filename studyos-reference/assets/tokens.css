@@ -1,0 +1,10 @@
+@font-face{font-family:Geist;font-weight:100 900;src:url(./fonts/geist.woff2)}
+@font-face{font-family:Inter;font-weight:100 900;src:url(./fonts/inter.woff2)}
+@font-face{font-family:DMMono;src:url(./fonts/dm-mono.ttf)}
+
+:root{
+ --paper:#fff;--ground:#fff;--aside:#f7f7f5;--soft:#f7f7f5;--border:#e3e3df;--line:#ecece9;--txt:#1e1f1d;--sub:#696b68;--dim:#81827e;--icon:#565854;--accent:#ca4619;--orange:#ef602c;--tint:#fce9df;--peach:#fff7f1;--peachline:#f8d5c0;--lite:#ebebe7;--stick:#faab83;--hot:#da4c18;--ptext:#fff;--ghost:#f1f1ee;--g:#387962;--blue:#446d96;--bluebg:#eaf1fa;--gbg:#e8f3ec;--gold:#98691a;--goldbg:#faf1db;--ink:#232421;--kinv:#fff;--label:#767771;--rule:#d2d3ce;--shade:0 1px 2px #24242008;--tart:#ffefd8;--c1:#ffdabd;--c2:#fba579;--c3:#f67944;--c4:#dc501a;
+}
+:root.dark{
+ --paper:#1c1e20;--ground:#151719;--aside:#191b1d;--soft:#242628;--border:#333638;--line:#2d3032;--txt:#f3f2ed;--sub:#a8abae;--dim:#94989b;--icon:#c9cacc;--accent:#ff8953;--orange:#ff7741;--tint:#402920;--peach:#2c221e;--peachline:#67402d;--lite:#303336;--stick:#be623a;--hot:#ff7842;--ptext:#24170f;--ghost:#24272a;--g:#83c6ac;--blue:#94b9df;--bluebg:#233345;--gbg:#20352f;--gold:#e1b169;--goldbg:#3e3321;--ink:#f4f2ee;--kinv:#141518;--label:#96999b;--rule:#45494c;--shade:none;--tart:#12161c;--c1:#603221;--c2:#a14c28;--c3:#e06832;--c4:#ff9863;
+}

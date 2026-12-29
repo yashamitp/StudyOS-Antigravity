@@ -1,0 +1,1046 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. IDENTITY & BETTER AUTH
+// ============================================================================
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          String   @default("USER") // OWNER | USER
+  onboardingCompleted Boolean @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions              Session[]
+  accounts              Account[]
+  settings              UserSettings?
+  shiftTemplates        ShiftTemplate[]
+  datedShifts           DatedShift[]
+  availabilityExceptions AvailabilityException[]
+  roadmaps              Roadmap[]
+  courses               Course[]
+  resources             Resource[]
+  projects              Project[]
+  tasks                 Task[]
+  occurrences           ScheduledOccurrence[]
+  planSnapshots         PlanSnapshot[]
+  focusSessions         FocusSession[]
+  manualTimeCorrections ManualTimeCorrection[]
+  documents             Document[]
+  attachments           Attachment[]
+  labs                  PracticalLab[]
+  troubleshootingEntries TroubleshootingEntry[]
+  reviewDecks           ReviewDeck[]
+  cardRatingEvents      CardRatingEvent[]
+  questions             Question[]
+  quizAttempts          QuizAttempt[]
+  mockInterviews        MockInterview[]
+  notifications         Notification[]
+  deviceSubscriptions   DeviceSubscription[]
+  backgroundJobs        BackgroundJob[]
+  idempotencyRecords    IdempotencyRecord[]
+  activityEvents        ActivityEvent[]
+  xpLedger              XpLedgerEntry[]
+  achievements          UserAchievement[]
+  integrationSettings   IntegrationSetting[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model UserSettings {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceName        String   @default("Personal workspace")
+  theme                String   @default("system") // light | dark | system
+  timeZone             String   @default("Asia/Kolkata")
+  weekStartDay         Int      @default(0) // 0=Mon..6=Sun
+  weekdayTargetMinutes Int      @default(90)
+  sundayTargetMinutes  Int      @default(120)
+  lightDayMinutes      Int      @default(45)
+  weeklyGoalMinutes    Int      @default(660)
+  pomodoroWorkMinutes  Int      @default(25)
+  pomodoroBreakMinutes Int      @default(5)
+  autoRescheduleMissed Boolean  @default(false)
+  reviewIntervalsJson  String   @default("[1,3,7,14,30]")
+  reminderEnabled      Boolean  @default(true)
+  webPushEnabled       Boolean  @default(false)
+  quietHoursStart      String   @default("22:30")
+  quietHoursEnd        String   @default("07:00")
+  reducedMotion        Boolean  @default(false)
+  allowRegistration    Boolean  @default(true) // effective for OWNER
+  aiEnabled            Boolean  @default(false)
+  aiProvider           String   @default("none") // none | openai | gemini
+  planVersion          Int      @default(1)
+  updatedAt            DateTime @updatedAt
+}
+
+model ShiftTemplate {
+  id                    String   @id @default(cuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind                  String   // MORNING | EVENING | NIGHT | DAY_OFF | WEEK_OFF | TRAVEL | CUSTOM
+  label                 String
+  workStartMin          Int      // minutes from midnight 0..1439
+  workEndMin            Int      // may be < workStartMin for cross-midnight
+  protectedRestBeforeMin Int     @default(30)
+  protectedRestAfterMin Int      @default(60)
+  studyStartMin         Int      // default suggested window start
+  studyEndMin           Int      // default suggested window end
+  isUserEdited          Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([userId, kind])
+  @@index([userId])
+}
+
+model DatedShift {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey       String   // YYYY-MM-DD in user's local timezone
+  kind          String   // MORNING | EVENING | NIGHT | DAY_OFF | WEEK_OFF | TRAVEL | CUSTOM
+  label         String?
+  studyStartMin Int?     // overrides template if user edited
+  studyEndMin   Int?
+  isUserEdited  Boolean  @default(false)
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, dateKey])
+  @@index([userId, dateKey])
+}
+
+model AvailabilityException {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey     String   // YYYY-MM-DD
+  endDateKey  String?  // optional range end
+  kind        String   // WEEK_OFF | TRAVEL | BREAK | EXAM | CUSTOM_BLOCK
+  title       String
+  startMinute Int?     // null = whole day
+  endMinute   Int?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, dateKey])
+}
+
+// ============================================================================
+// 2. LEARNING: ROADMAPS, COURSES, RESOURCES
+// ============================================================================
+
+model Roadmap {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  isDefault   Boolean   @default(false)
+  archived    Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  subjects    Subject[]
+
+  @@index([userId, archived])
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  roadmapId   String
+  roadmap     Roadmap  @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  userId      String
+  title       String
+  slug        String
+  icon        String   @default("linux") // linux | bash | git | docker | kubernetes | terraform | jenkins | amazonwebservices | Infinity | Network
+  section     String   @default("Core")
+  description String?
+  sortOrder   Int      @default(0)
+  isOptional  Boolean  @default(false)
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  topics       Topic[]
+  tasks        Task[]
+  occurrences  ScheduledOccurrence[]
+  focusSessions FocusSession[]
+  reviewDecks  ReviewDeck[]
+  questions    Question[]
+  documents    Document[]
+  labs         PracticalLab[]
+
+  @@index([userId, roadmapId])
+}
+
+model Topic {
+  id                 String   @id @default(cuid())
+  subjectId          String
+  subject            Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  userId             String
+  title              String
+  slug               String
+  summary            String?
+  introMarkdown      String?
+  measurableOutcome  String?
+  workedExample      String?
+  practiceExercise   String?
+  expectedResult     String?
+  troubleshootingHint String?
+  reviewPrompt       String?
+  difficulty         String   @default("BEGINNER") // BEGINNER | INTERMEDIATE | ADVANCED
+  estimatedMinutes   Int      @default(90)
+  sortOrder          Int      @default(0)
+  isOptional         Boolean  @default(false)
+  bookmarked         Boolean  @default(false)
+  archived           Boolean  @default(false)
+  watchedCompleted   Boolean  @default(false)
+  practicalVerified  Boolean  @default(false)
+  assessmentPassed   Boolean  @default(false)
+  completedAt        DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  steps              TopicStep[]
+  prerequisites      TopicDependency[] @relation("TopicRequires")
+  dependents         TopicDependency[] @relation("TopicRequiredBy")
+  evidence           CompletionEvidence[]
+  resources          Resource[]
+  tasks              Task[]
+  occurrences        ScheduledOccurrence[]
+  focusSessions      FocusSession[]
+  documents          Document[]
+  labs               PracticalLab[]
+  questions          Question[]
+
+  @@index([userId, subjectId, sortOrder])
+}
+
+model TopicDependency {
+  id             String @id @default(cuid())
+  topicId        String
+  prerequisiteId String
+  topic          Topic  @relation("TopicRequires", fields: [topicId], references: [id], onDelete: Cascade)
+  prerequisite   Topic  @relation("TopicRequiredBy", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+
+  @@unique([topicId, prerequisiteId])
+}
+
+model TopicStep {
+  id               String    @id @default(cuid())
+  topicId          String
+  userId           String
+  title            String
+  kind             String    // REVIEW | LESSON | LAB | NOTES | SELF_CHECK
+  estimatedMinutes Int       @default(15)
+  questionCount    Int?
+  required         Boolean   @default(true)
+  completed        Boolean   @default(false)
+  completedAt      DateTime?
+  sortOrder        Int       @default(0)
+  topic            Topic     @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([topicId, sortOrder])
+}
+
+model CompletionEvidence {
+  id          String   @id @default(cuid())
+  topicId     String
+  userId      String
+  kind        String   // WATCHED | PRACTICAL | ASSESSMENT | NOTE
+  summary     String
+  outputText  String?
+  verified    Boolean  @default(true)
+  verifiedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  topic       Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([userId, topicId])
+}
+
+model Course {
+  id                String         @id @default(cuid())
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  provider          String         @default("Manual") // YouTube | Docs | Course | Manual
+  url               String?
+  subjectId         String?
+  totalMinutes      Int            @default(0)
+  archived          Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  lessons           CourseLesson[]
+
+  @@index([userId])
+}
+
+model CourseLesson {
+  id               String   @id @default(cuid())
+  courseId         String
+  course           Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  userId           String
+  title            String
+  url              String?
+  videoId          String?
+  durationSeconds  Int      @default(0)
+  lastPositionSec  Int      @default(0)
+  completed        Boolean  @default(false)
+  unavailable      Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  timestampsJson   String   @default("[]") // [{seconds, note}]
+  updatedAt        DateTime @updatedAt
+
+  @@index([courseId, sortOrder])
+}
+
+model Resource {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId      String?
+  topic        Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  title        String
+  subtitle     String?
+  url          String?
+  kind         String   @default("DOC") // DOC | VIDEO | PLAYLIST | COURSE | ARTICLE | BOOKMARK | NOTE
+  iconColor    String   @default("accent") // accent | blue | g | gold
+  durationMin  Int?
+  lastPositionSec Int   @default(0)
+  completed    Boolean  @default(false)
+  unavailable  Boolean  @default(false)
+  bookmarked   Boolean  @default(false)
+  documentId   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, topicId])
+}
+
+// ============================================================================
+// 3. PLANNING: PROJECTS, TASKS, CALENDAR OCCURRENCES
+// ============================================================================
+
+model Project {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  templateKind String?            // HOMELAB | APP_RELEASE | OPEN_SOURCE | CUSTOM
+  repoUrl      String?
+  status       String             @default("ACTIVE") // ACTIVE | PAUSED | COMPLETED | ARCHIVED
+  deadlineDate String?            // YYYY-MM-DD
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  milestones   ProjectMilestone[]
+  issueLinks   ProjectIssueLink[]
+  tasks        Task[]
+  documents    Document[]
+
+  @@index([userId, status])
+}
+
+model ProjectMilestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId      String
+  title       String
+  deliverable String?
+  dueDate     String?
+  completed   Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([projectId])
+}
+
+model ProjectIssueLink {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  kind      String   @default("ISSUE") // ISSUE | PR | DEFECT
+  title     String
+  url       String?
+  externalId String?
+  state     String   @default("OPEN") // OPEN | CLOSED | RESOLVED
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Task {
+  id               String               @id @default(cuid())
+  userId           String
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title            String
+  shortLabel       String?
+  description      String?
+  status           String               @default("TODO") // INBOX | TODO | IN_PROGRESS | BLOCKED | DONE | ARCHIVED
+  priority         String               @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  kind             String               @default("LAB") // REVIEW | LESSON | LAB | NOTES
+  estimatedMinutes Int                  @default(45)
+  splittable       Boolean              @default(false)
+  minBlockMinutes  Int                  @default(15)
+  dueDate          String?              // YYYY-MM-DD
+  isHardDeadline   Boolean              @default(false)
+  environment      String?
+  recurrenceRule   String?
+  tagsJson         String               @default("[]")
+  sortOrder        Int                  @default(0)
+  version          Int                  @default(1)
+  subjectId        String?
+  subject          Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId          String?
+  topic            Topic?               @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  projectId        String?
+  project          Project?             @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  completedAt      DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  subtasks         Subtask[]
+  dependencies     TaskDependency[]     @relation("TaskDependsOn")
+  dependents       TaskDependency[]     @relation("TaskDependedBy")
+  occurrences      ScheduledOccurrence[]
+  focusSessions    FocusSession[]
+  manualCorrections ManualTimeCorrection[]
+  documents        Document[]
+  attachments      Attachment[]
+
+  @@index([userId, status, dueDate])
+  @@index([userId, deletedAt])
+}
+
+model Subtask {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  title     String
+  completed Boolean  @default(false)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+}
+
+model TaskDependency {
+  id          String @id @default(cuid())
+  taskId      String
+  dependsOnId String
+  task        Task   @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn   Task   @relation("TaskDependedBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnId])
+}
+
+model ScheduledOccurrence {
+  id                String         @id @default(cuid())
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId            String?
+  task              Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  subjectId         String?
+  subject           Subject?       @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId           String?
+  topic             Topic?         @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  title             String
+  shortLabel        String?
+  kind              String         @default("LAB") // REVIEW | LESSON | LAB | NOTES
+  dateKey           String         // YYYY-MM-DD in user's local timezone
+  startMinute       Int            // minutes from local midnight 0..1439
+  durationMinutes   Int            // planned duration
+  actualMinutes     Int            @default(0)
+  pinned            Boolean        @default(false)
+  isFixedCommitment Boolean        @default(false)
+  status            String         @default("PLANNED") // PLANNED | IN_PROGRESS | COMPLETED | MISSED | CANCELLED
+  seriesId          String?
+  recurrenceRule    String?
+  isException       Boolean        @default(false)
+  completedAt       DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  focusSessions     FocusSession[]
+
+  @@index([userId, dateKey])
+  @@index([userId, status, dateKey])
+}
+
+model PlanSnapshot {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey      String
+  planVersion  Int
+  previousJson String   // snapshot of occurrences & shift before change, enabling undo
+  appliedJson  String
+  createdAt    DateTime @default(now())
+
+  @@index([userId, dateKey, createdAt])
+}
+
+// ============================================================================
+// 4. TIME & FOCUS MODE
+// ============================================================================
+
+model FocusSession {
+  id               String               @id @default(cuid())
+  userId           String
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Enforces at most ONE running/paused active session per user at database level:
+  // Set to userId while RUNNING or PAUSED; set to null when COMPLETED or DISCARDED.
+  activeUserLock   String?              @unique
+  taskId           String?
+  task             Task?                @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  occurrenceId     String?
+  occurrence       ScheduledOccurrence? @relation(fields: [occurrenceId], references: [id], onDelete: SetNull)
+  subjectId        String?
+  subject          Subject?             @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId          String?
+  topic            Topic?               @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  labId            String?
+  lab              PracticalLab?        @relation(fields: [labId], references: [id], onDelete: SetNull)
+  title            String
+  kind             String               @default("LAB") // REVIEW | LESSON | LAB | NOTES
+  mode             String               @default("COUNTDOWN") // COUNTDOWN | POMODORO | STOPWATCH
+  environment      String?
+  plannedMinutes   Int                  @default(45)
+  activeSeconds    Int                  @default(0)
+  status           String               @default("RUNNING") // RUNNING | PAUSED | COMPLETED | DISCARDED
+  notificationsOff Boolean              @default(true)
+  checklistJson    String               @default("[]") // [{id, label, done}]
+  notesHtml        String               @default("")
+  notesText        String               @default("")
+  learnedSummary   String?
+  labResult        String?
+  blockers         String?
+  confidence       Int?
+  evidenceText     String?
+  nextSteps        String?
+  startedAt        DateTime             @default(now())
+  endedAt          DateTime?
+  version          Int                  @default(1)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  segments         FocusSegment[]
+  completionEvent  SessionCompletionEvent?
+
+  @@index([userId, status])
+  @@index([userId, startedAt])
+}
+
+model FocusSegment {
+  id        String       @id @default(cuid())
+  sessionId String
+  session   FocusSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  kind      String       @default("ACTIVE") // ACTIVE | BREAK
+  startedAt DateTime
+  endedAt   DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([sessionId, startedAt])
+}
+
+model SessionCompletionEvent {
+  id             String       @id @default(cuid())
+  sessionId      String       @unique
+  session        FocusSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId         String
+  idempotencyKey String?
+  activeMinutes  Int
+  xpAwarded      Int          @default(0)
+  reviewCardId   String?
+  completedAt    DateTime     @default(now())
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, completedAt])
+}
+
+model ManualTimeCorrection {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  taskId       String?
+  task         Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  subjectId    String?
+  kind         String   @default("LAB")
+  dateKey      String   // YYYY-MM-DD in user's local timezone
+  deltaMinutes Int      // signed minutes correction
+  reason       String
+  createdAt    DateTime @default(now())
+
+  @@index([userId, dateKey])
+}
+
+// ============================================================================
+// 5. KNOWLEDGE BASE & PRACTICAL LABS
+// ============================================================================
+
+model Document {
+  id          String            @id @default(cuid())
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  folder      String            @default("General")
+  tagsJson    String            @default("[]")
+  contentHtml String            @default("")
+  contentMd   String            @default("")
+  bookmarked  Boolean           @default(false)
+  version     Int               @default(1)
+  subjectId   String?
+  subject     Subject?          @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId     String?
+  topic       Topic?            @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  taskId      String?
+  task        Task?             @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  labId       String?
+  videoTimestampSec Int?
+  archived    Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  versions    DocumentVersion[]
+  outgoingLinks DocumentLink[]  @relation("DocLinkFrom")
+  incomingLinks DocumentLink[]  @relation("DocLinkTo")
+  attachments Attachment[]
+
+  @@index([userId, folder, archived])
+}
+
+model DocumentVersion {
+  id          String   @id @default(cuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId      String
+  version     Int
+  title       String
+  contentHtml String
+  contentMd   String
+  createdAt   DateTime @default(now())
+
+  @@index([documentId, version])
+}
+
+model DocumentLink {
+  id         String   @id @default(cuid())
+  fromDocId  String
+  toDocId    String
+  fromDoc    Document @relation("DocLinkFrom", fields: [fromDocId], references: [id], onDelete: Cascade)
+  toDoc      Document @relation("DocLinkTo", fields: [toDocId], references: [id], onDelete: Cascade)
+
+  @@unique([fromDocId, toDocId])
+}
+
+model Attachment {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentId   String?
+  document     Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  taskId       String?
+  task         Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  labId        String?
+  lab          PracticalLab? @relation(fields: [labId], references: [id], onDelete: SetNull)
+  originalName String
+  objectKey    String    @unique
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PracticalLab {
+  id              String       @id @default(cuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId       String?
+  subject         Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId         String?
+  topic           Topic?       @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  title           String
+  templateKind    String?      // UBUNTU_VM | LINUX_PERMISSIONS | DOCKER_COMPOSE | NGINX_PROXY | BACKUP_RESTORE | PROMETHEUS_GRAFANA | LOCAL_K8S | HOMELAB
+  objective       String
+  prerequisites   String?
+  environment     String       @default("Ubuntu VM")
+  expectedResult  String?
+  diagramMermaid  String?
+  checklistJson   String       @default("[]") // [{id, label, done}]
+  commandsText    String       @default("")
+  outputsText     String       @default("")
+  observedErrors  String       @default("")
+  reasoning       String       @default("")
+  fixApplied      String       @default("")
+  verification    String       @default("")
+  repoUrl         String?
+  lessonsLearned  String       @default("")
+  status          String       @default("PLANNED") // PLANNED | RUNNING | BLOCKED | FAILED | VERIFIED
+  estimatedMinutes Int         @default(45)
+  timeSpentMinutes Int         @default(0)
+  verifiedAt      DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  attempts        LabAttempt[]
+  focusSessions   FocusSession[]
+  attachments     Attachment[]
+
+  @@index([userId, status])
+}
+
+model LabAttempt {
+  id              String       @id @default(cuid())
+  labId           String
+  lab             PracticalLab @relation(fields: [labId], references: [id], onDelete: Cascade)
+  userId          String
+  attemptNumber   Int
+  status          String       // RUNNING | BLOCKED | FAILED | VERIFIED
+  checklistJson   String       @default("[]")
+  commandsText    String       @default("")
+  outputsText     String       @default("")
+  observedErrors  String       @default("")
+  fixApplied      String       @default("")
+  verification    String       @default("")
+  durationMinutes Int          @default(0)
+  startedAt       DateTime     @default(now())
+  endedAt         DateTime?
+
+  @@index([labId, attemptNumber])
+}
+
+model TroubleshootingEntry {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labId       String?
+  subjectName String   @default("Linux")
+  title       String
+  errorText   String
+  rootCause   String
+  fixSteps    String
+  verified    Boolean  @default(true)
+  resolvedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([userId, resolvedAt])
+}
+
+// ============================================================================
+// 6. PRACTICE: SPACED REVISION, QUESTION BANK, INTERVIEWS
+// ============================================================================
+
+model ReviewDeck {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId   String?
+  subject     Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  title       String
+  subjectName String       @default("Linux")
+  icon        String       @default("terminal") // network | git-branch | terminal | layers
+  colorTone   String       @default("blue") // blue | accent | g
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  cards       ReviewCard[]
+
+  @@index([userId])
+}
+
+model ReviewCard {
+  id            String            @id @default(cuid())
+  deckId        String
+  deck          ReviewDeck        @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  userId        String
+  sourceDocId   String?
+  sourceTopicId String?
+  front         String
+  back          String
+  hint          String?
+  stepIndex     Int               @default(0) // index into [1,3,7,14,30]
+  dueDate       String            // YYYY-MM-DD in user's local timezone
+  snoozedUntil  String?
+  repetitions   Int               @default(0)
+  lapses        Int               @default(0)
+  lastReviewedAt DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  ratings       CardRatingEvent[]
+
+  @@index([userId, dueDate])
+  @@index([deckId, dueDate])
+}
+
+model CardRatingEvent {
+  id              String     @id @default(cuid())
+  cardId          String
+  card            ReviewCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rating          String     // FORGOT | DIFFICULT | PARTIAL | EASY | MASTERED
+  previousStep    Int
+  nextStep        Int
+  previousDueDate String
+  nextDueDate     String
+  reviewDate      String
+  idempotencyKey  String?
+  undoneAt        DateTime?
+  createdAt       DateTime   @default(now())
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, cardId, createdAt])
+}
+
+model Question {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subjectId    String?
+  subject      Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  topicId      String?
+  topic        Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  subjectName  String   @default("Linux")
+  kind         String   @default("MCQ") // MCQ | WRITTEN | SCENARIO | TROUBLESHOOTING
+  difficulty   String   @default("MEDIUM") // EASY | MEDIUM | HARD
+  prompt       String
+  optionsJson  String   @default("[]") // for MCQ
+  correctAnswer String
+  explanation  String
+  rubric       String?
+  isDifficult  Boolean  @default(false) // saved to difficult-question list
+  createdAt    DateTime @default(now())
+
+  @@index([userId, subjectName, kind])
+}
+
+model QuizAttempt {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topicId        String?
+  subjectName    String
+  totalQuestions Int
+  correctCount   Int
+  confidenceAvg  Float?
+  answersJson    String   // [{questionId, answer, correct, confidence}]
+  completedAt    DateTime @default(now())
+
+  @@index([userId, completedAt])
+}
+
+model MockInterview {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  subjectName     String
+  durationMinutes Int      @default(30)
+  status          String   @default("IN_PROGRESS") // IN_PROGRESS | COMPLETED
+  questionsJson   String   // [{questionId, prompt, answer, selfScore, rubric}]
+  scorePercent    Int?
+  notes           String?
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+
+  @@index([userId, startedAt])
+}
+
+// ============================================================================
+// 7. OPERATIONS: NOTIFICATIONS, JOBS, ANALYTICS LEDGER, ACHIEVEMENTS, INTEGRATIONS
+// ============================================================================
+
+model Notification {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       String    // REMINDER | OVERDUE | DEADLINE | WEEKLY_REPORT | SYSTEM
+  title      String
+  body       String
+  href       String?
+  dedupeKey  String?
+  readAt     DateTime?
+  dismissedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt, createdAt])
+}
+
+model DeviceSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model BackgroundJob {
+  id          String    @id @default(cuid())
+  userId      String?
+  user        User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type        String    // SEND_REMINDER | AUTO_RESCHEDULE | WEEKLY_REPORT | DATA_EXPORT
+  payloadJson String    @default("{}")
+  dedupeKey   String?   @unique
+  status      String    @default("PENDING") // PENDING | RUNNING | SUCCEEDED | FAILED
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  resultJson  String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, runAt])
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key          String
+  scope        String
+  responseJson String
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, scope, key])
+}
+
+model ActivityEvent {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dateKey     String   // YYYY-MM-DD in user's local timezone
+  kind        String   // REVIEW | LESSON | LAB | NOTES
+  minutes     Int
+  subjectId   String?
+  subjectName String?
+  topicId     String?
+  sessionId   String?
+  labId       String?
+  taskId      String?
+  summary     String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, dateKey])
+  @@index([userId, kind, dateKey])
+}
+
+model XpLedgerEntry {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventKey    String   // per-event dedupe e.g. session:<id>, achievement:FIRST_SESSION
+  deltaXp     Int
+  reason      String
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, eventKey])
+  @@index([userId, createdAt])
+}
+
+model UserAchievement {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code       String
+  unlockedAt DateTime @default(now())
+
+  @@unique([userId, code])
+  @@index([userId])
+}
+
+model IntegrationSetting {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider   String   // GITHUB | YOUTUBE | OPENAI | GEMINI
+  enabled    Boolean  @default(false)
+  configJson String   @default("{}") // non-secret metadata only; secrets live in server env
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, provider])
+}
