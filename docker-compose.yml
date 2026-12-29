@@ -69,6 +69,8 @@ services:
       target: api
     command: ["node", "apps/api/dist/worker.js"]
     restart: unless-stopped
+    healthcheck:
+      disable: true
     env_file: .env
     environment:
       NODE_ENV: production
