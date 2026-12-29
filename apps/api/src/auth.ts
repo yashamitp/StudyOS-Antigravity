@@ -5,14 +5,19 @@ import { env, isGoogleOAuthConfigured } from './env.js';
 import { sendMail } from './mailer.js';
 
 const trustedOrigins = Array.from(
-  new Set([
-    env.APP_ORIGIN,
-    env.BETTER_AUTH_URL,
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:3001',
-    'http://127.0.0.1:3001',
-  ])
+  new Set(
+    [
+      env.APP_ORIGIN,
+      env.BETTER_AUTH_URL,
+      env.VERCEL_PREVIEW_ORIGIN,
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://localhost:3001',
+      'http://127.0.0.1:3001',
+    ].filter(Boolean)
+  )
 );
 
 export const auth = betterAuth({
@@ -65,7 +70,7 @@ export const auth = betterAuth({
     },
   },
   advanced: {
-    useSecureCookies: env.NODE_ENV === 'production' && env.APP_ORIGIN.startsWith('https://'),
+    useSecureCookies: (env.NODE_ENV === 'production' || env.IS_VERCEL) && env.APP_ORIGIN.startsWith('https://'),
     defaultCookieAttributes: {
       httpOnly: true,
       sameSite: 'lax',

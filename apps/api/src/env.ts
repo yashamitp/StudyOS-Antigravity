@@ -1,14 +1,27 @@
 import 'dotenv/config';
 import path from 'node:path';
 
+const vercelProductionOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : '';
+const vercelPreviewOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
+const defaultPublicOrigin = vercelProductionOrigin || vercelPreviewOrigin;
+
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
-  APP_ORIGIN: process.env.APP_ORIGIN || 'http://localhost:5173',
-  API_PORT: Number(process.env.API_PORT || 3001),
+  IS_VERCEL: Boolean(process.env.VERCEL),
+  VERCEL_PREVIEW_ORIGIN: vercelPreviewOrigin,
+  APP_ORIGIN: process.env.APP_ORIGIN || defaultPublicOrigin || 'http://localhost:5173',
+  API_PORT: Number(process.env.PORT || process.env.API_PORT || 3001),
   DATABASE_URL: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/studyos?schema=public',
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET || 'dev-only-secret-replace-in-production-32chars',
-  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL || 'http://localhost:3001',
-  UPLOADS_DIR: path.resolve(process.cwd(), process.env.UPLOADS_DIR || '../../uploads'),
+  BETTER_AUTH_URL: process.env.BETTER_AUTH_URL || defaultPublicOrigin || 'http://localhost:3001',
+  CRON_SECRET: process.env.CRON_SECRET || '',
+  UPLOADS_DIR: process.env.UPLOADS_DIR
+    ? path.resolve(process.cwd(), process.env.UPLOADS_DIR)
+    : process.env.VERCEL
+      ? '/tmp/studyos-uploads'
+      : path.resolve(process.cwd(), '../../uploads'),
   MAX_UPLOAD_BYTES: Number(process.env.MAX_UPLOAD_BYTES || 10 * 1024 * 1024),
   ALLOW_REGISTRATION: (process.env.ALLOW_REGISTRATION || 'true').toLowerCase() === 'true',
 

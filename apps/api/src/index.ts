@@ -1,10 +1,14 @@
-import Fastify from 'fastify';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { env } from './env.js';
 import { auth } from './auth.js';
+import { processNextJob, schedulePeriodicChecks } from './worker.js';
 import { registerAuthMetaRoutes } from './routes/auth-meta.js';
 import { registerDashboardRoutes } from './routes/dashboard.js';
 import { registerPlanningRoutes } from './routes/planning.js';
@@ -23,8 +27,23 @@ export async function buildApp() {
     },
   });
 
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        env.APP_ORIGIN,
+        env.BETTER_AUTH_URL,
+        env.VERCEL_PREVIEW_ORIGIN,
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:3000',
+        'http://127.0.0.1:3000',
+        'http://localhost:4173',
+      ].filter(Boolean)
+    )
+  );
+
   await app.register(cors, {
-    origin: [env.APP_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173'],
+    origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
@@ -46,7 +65,10 @@ export async function buildApp() {
 
   // Mount Better Auth handler for /api/auth/*
   app.all('/api/auth/*', async (req, reply) => {
-    const url = new URL(req.url, `${env.BETTER_AUTH_URL}`);
+    const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || 'http';
+    const host = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.headers.host;
+    const requestOrigin = host ? `${proto}://${host}` : env.BETTER_AUTH_URL;
+    const url = new URL(req.url, requestOrigin);
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) {
       if (v === undefined) continue;
@@ -95,10 +117,48 @@ export async function buildApp() {
   await registerPracticeRoutes(app);
   await registerAnalyticsProjectsOpsRoutes(app);
 
+  // Optional Vercel Cron / scheduled trigger for durable PostgreSQL worker jobs
+  app.get('/api/internal/worker/run', async (req, reply) => {
+    if (!env.CRON_SECRET) {
+      return reply.status(503).send({ code: 'CRON_NOT_CONFIGURED', message: 'Set CRON_SECRET to enable HTTP worker triggers.' });
+    }
+    if (req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
+      return reply.status(401).send({ code: 'UNAUTHORIZED' });
+    }
+    await schedulePeriodicChecks();
+    let processed = 0;
+    while (processed < 25) {
+      const ran = await processNextJob();
+      if (!ran) break;
+      processed += 1;
+    }
+    return { ok: true, processed };
+  });
+
   return app;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+let cachedAppPromise: Promise<FastifyInstance> | null = null;
+function getReadyApp(): Promise<FastifyInstance> {
+  if (!cachedAppPromise) {
+    cachedAppPromise = buildApp().then(async (app) => {
+      await app.ready();
+      return app;
+    });
+  }
+  return cachedAppPromise;
+}
+
+/** Serverless / Vercel Function entrypoint for Fastify */
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  const app = await getReadyApp();
+  app.server.emit('request', req, res);
+}
+
+const isDirectEntry =
+  typeof process.argv[1] === 'string' && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectEntry && !env.IS_VERCEL && !process.env.VITEST) {
   buildApp()
     .then((app) => app.listen({ port: env.API_PORT, host: '0.0.0.0' }))
     .then(() => {

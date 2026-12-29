@@ -5,6 +5,8 @@
  */
 import 'dotenv/config';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import webPush from 'web-push';
 import { prisma } from '@studyos/db';
 import { addDaysToDateKey, getLocalParts, toLocalDateKey } from '@studyos/shared';
@@ -238,6 +240,9 @@ async function runLoop() {
   process.on('SIGTERM', stop);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+const isDirectEntry =
+  typeof process.argv[1] === 'string' && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectEntry) {
   runLoop();
 }
