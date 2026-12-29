@@ -221,22 +221,92 @@ export async function registerPracticeRoutes(app: FastifyInstance) {
   // --- Question Bank, Quizzes & Mock Interviews ---
   app.get('/api/questions', { preHandler: requireAuth }, async (req) => {
     const { user } = req.authCtx!;
-    const q = req.query as { subjectName?: string; topicId?: string; kind?: string; difficultOnly?: string };
-    const questions = await prisma.question.findMany({
-      where: {
-        userId: user.id,
-        ...(q.subjectName ? { subjectName: q.subjectName } : {}),
-        ...(q.topicId ? { topicId: q.topicId } : {}),
-        ...(q.kind ? { kind: q.kind } : {}),
-        ...(q.difficultOnly === 'true' ? { isDifficult: true } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+    const q = req.query as {
+      subjectName?: string;
+      topicId?: string;
+      difficulty?: string;
+      kind?: string;
+      difficultOnly?: string;
+      search?: string;
+    };
+    const searchTrim = (q.search || '').trim();
+    const baseWhere = {
+      userId: user.id,
+      ...(q.subjectName ? { subjectName: q.subjectName } : {}),
+      ...(q.topicId ? { topicId: q.topicId } : {}),
+    };
+    const [questions, subjects, scopedDiffCounts] = await Promise.all([
+      prisma.question.findMany({
+        where: {
+          ...baseWhere,
+          ...(q.difficulty ? { difficulty: q.difficulty.toUpperCase() } : {}),
+          ...(q.kind ? { kind: q.kind } : {}),
+          ...(q.difficultOnly === 'true' ? { isDifficult: true } : {}),
+          ...(searchTrim
+            ? {
+                OR: [
+                  { prompt: { contains: searchTrim, mode: 'insensitive' } },
+                  { correctAnswer: { contains: searchTrim, mode: 'insensitive' } },
+                  { explanation: { contains: searchTrim, mode: 'insensitive' } },
+                  { subjectName: { contains: searchTrim, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        include: {
+          topic: { select: { id: true, title: true } },
+        },
+        orderBy: [{ subjectName: 'asc' }, { difficulty: 'asc' }, { createdAt: 'desc' }],
+      }),
+      prisma.subject.findMany({
+        where: { userId: user.id, archived: false },
+        orderBy: { sortOrder: 'asc' },
+        select: {
+          id: true,
+          title: true,
+          topics: {
+            where: { archived: false },
+            orderBy: { sortOrder: 'asc' },
+            select: { id: true, title: true },
+          },
+        },
+      }),
+      prisma.question.groupBy({
+        by: ['difficulty'],
+        where: baseWhere,
+        _count: { _all: true },
+      }),
+    ]);
+
+    const subjectSet = new Set<string>(subjects.map((s) => s.title));
+    for (const item of questions) {
+      if (item.subjectName) subjectSet.add(item.subjectName);
+    }
+
+    const topicOptions = subjects.flatMap((s) =>
+      s.topics.map((t) => ({ id: t.id, title: t.title, subjectId: s.id, subjectName: s.title }))
+    );
+
+    const byDifficulty = { EASY: 0, MEDIUM: 0, HARD: 0 };
+    for (const row of scopedDiffCounts) {
+      const k = row.difficulty.toUpperCase() as keyof typeof byDifficulty;
+      if (k in byDifficulty) byDifficulty[k] = row._count._all;
+    }
+
     return {
       questions: questions.map((item) => ({
         ...item,
+        topicTitle: item.topic?.title ?? null,
         options: JSON.parse(item.optionsJson || '[]') as string[],
       })),
+      filters: {
+        subjects: Array.from(subjectSet),
+        topics: topicOptions,
+      },
+      stats: {
+        total: byDifficulty.EASY + byDifficulty.MEDIUM + byDifficulty.HARD,
+        byDifficulty,
+      },
     };
   });
 
@@ -254,22 +324,52 @@ export async function registerPracticeRoutes(app: FastifyInstance) {
       explanation: string;
       rubric?: string;
     };
+    let resolvedSubjectId: string | null = null;
+    let resolvedSubjectName = body.subjectName?.trim() || 'Linux';
+    let resolvedTopicId: string | null = null;
+
+    if (body.topicId) {
+      const topic = await prisma.topic.findFirst({
+        where: { id: body.topicId, userId: user.id },
+        include: { subject: { select: { id: true, title: true } } },
+      });
+      if (!topic) return reply.status(404).send({ code: 'TOPIC_NOT_FOUND', message: 'Selected topic not found' });
+      resolvedTopicId = topic.id;
+      resolvedSubjectId = topic.subject.id;
+      resolvedSubjectName = topic.subject.title;
+    } else if (body.subjectId) {
+      const sub = await prisma.subject.findFirst({ where: { id: body.subjectId, userId: user.id } });
+      if (!sub) return reply.status(404).send({ code: 'SUBJECT_NOT_FOUND', message: 'Selected subject not found' });
+      resolvedSubjectId = sub.id;
+      resolvedSubjectName = sub.title;
+    }
+
+    const diffRaw = (body.difficulty || 'MEDIUM').toUpperCase();
+    const difficulty = diffRaw === 'EASY' || diffRaw === 'HARD' ? diffRaw : 'MEDIUM';
+
     const question = await prisma.question.create({
       data: {
         userId: user.id,
-        subjectId: body.subjectId ?? null,
-        topicId: body.topicId ?? null,
-        subjectName: body.subjectName ?? 'Linux',
+        subjectId: resolvedSubjectId,
+        topicId: resolvedTopicId,
+        subjectName: resolvedSubjectName,
         kind: body.kind ?? 'MCQ',
-        difficulty: body.difficulty ?? 'MEDIUM',
+        difficulty,
         prompt: body.prompt,
         optionsJson: JSON.stringify(body.options ?? []),
         correctAnswer: body.correctAnswer,
         explanation: body.explanation,
         rubric: body.rubric ?? null,
       },
+      include: { topic: { select: { id: true, title: true } } },
     });
-    return reply.status(201).send({ question });
+    return reply.status(201).send({
+      question: {
+        ...question,
+        topicTitle: question.topic?.title ?? null,
+        options: JSON.parse(question.optionsJson || '[]') as string[],
+      },
+    });
   });
 
   app.patch('/api/questions/:id', { preHandler: requireAuth }, async (req, reply) => {
@@ -352,21 +452,40 @@ export async function registerPracticeRoutes(app: FastifyInstance) {
 
   app.post('/api/interviews/start', { preHandler: requireAuth }, async (req, reply) => {
     const { user } = req.authCtx!;
-    const body = req.body as { title?: string; subjectName?: string; durationMinutes?: number };
+    const body = req.body as {
+      title?: string;
+      subjectName?: string;
+      topicId?: string;
+      difficulty?: string;
+      durationMinutes?: number;
+    };
     const questions = await prisma.question.findMany({
-      where: { userId: user.id, ...(body.subjectName ? { subjectName: body.subjectName } : {}) },
-      take: 5,
+      where: {
+        userId: user.id,
+        ...(body.subjectName && body.subjectName !== 'ALL' ? { subjectName: body.subjectName } : {}),
+        ...(body.topicId ? { topicId: body.topicId } : {}),
+        ...(body.difficulty && body.difficulty !== 'ALL' ? { difficulty: body.difficulty.toUpperCase() } : {}),
+      },
+      include: { topic: { select: { title: true } } },
+      take: 6,
     });
+    const strictnessLabel =
+      body.difficulty && body.difficulty !== 'ALL' ? ` (${body.difficulty})` : '';
     const interview = await prisma.mockInterview.create({
       data: {
         userId: user.id,
-        title: body.title || `${body.subjectName || 'DevOps'} mock interview`,
-        subjectName: body.subjectName || 'Linux',
+        title:
+          body.title ||
+          `${body.subjectName && body.subjectName !== 'ALL' ? body.subjectName : 'DevOps'}${strictnessLabel} mock interview`,
+        subjectName: body.subjectName && body.subjectName !== 'ALL' ? body.subjectName : 'All DevOps',
         durationMinutes: body.durationMinutes ?? 30,
         questionsJson: JSON.stringify(
           questions.map((q) => ({
             questionId: q.id,
             prompt: q.prompt,
+            subjectName: q.subjectName,
+            topicTitle: q.topic?.title ?? null,
+            difficulty: q.difficulty,
             rubric: q.rubric || q.explanation,
             answer: '',
             selfScore: null,

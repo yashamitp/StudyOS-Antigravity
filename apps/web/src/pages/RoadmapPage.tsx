@@ -127,6 +127,11 @@ export function RoadmapPage() {
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newTopicSummary, setNewTopicSummary] = useState('');
   const [newTopicMins, setNewTopicMins] = useState(60);
+  const [newTopicDifficulty, setNewTopicDifficulty] = useState<'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED'>('BEGINNER');
+  const [newTopicDocUrl, setNewTopicDocUrl] = useState('');
+  const [newTopicGfgUrl, setNewTopicGfgUrl] = useState('');
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
   const [resTitle, setResTitle] = useState('');
   const [resSub, setResSub] = useState('');
   const [resUrl, setResUrl] = useState('');
@@ -216,11 +221,17 @@ export function RoadmapPage() {
       json: {
         title: newTopicTitle.trim(),
         summary: newTopicSummary.trim() || undefined,
+        difficulty: newTopicDifficulty,
         estimatedMinutes: newTopicMins,
+        docUrl: newTopicDocUrl.trim() || undefined,
+        gfgUrl: newTopicGfgUrl.trim() || undefined,
       },
     });
     setNewTopicTitle('');
     setNewTopicSummary('');
+    setNewTopicDocUrl('');
+    setNewTopicGfgUrl('');
+    setNewTopicDifficulty('BEGINNER');
     setAddTopicOpen(false);
     setSelectedTopicId(res.topic.id);
     refresh();
@@ -316,10 +327,16 @@ export function RoadmapPage() {
 
   const selectedSubIdx = visibleSubjects.findIndex((s) => s.id === selectedSubject?.id);
   const topicIdx = selectedSubject?.topics.findIndex((t) => t.id === selectedTopic?.id) ?? 0;
-  const nextTopic =
+  const nextTopicInSubject =
     selectedSubject && topicIdx >= 0 && topicIdx + 1 < selectedSubject.topics.length
       ? selectedSubject.topics[topicIdx + 1]
       : null;
+  const nextSubject =
+    selectedSubIdx >= 0 && selectedSubIdx + 1 < visibleSubjects.length
+      ? visibleSubjects[selectedSubIdx + 1]
+      : null;
+  const nextTopic = nextTopicInSubject ?? (nextSubject?.topics[0] ?? null);
+  const nextTopicCrossesSubject = !nextTopicInSubject && Boolean(nextSubject?.topics[0]);
 
   const steps = selectedTopic?.steps ?? [];
   const doneSteps = steps.filter((s) => s.completed).length;
@@ -445,8 +462,10 @@ export function RoadmapPage() {
               </button>
 
               {topicMenuOpen && (
-                <div className="so-popover" style={{ left: 24, right: 'auto', top: 60, width: 300 }}>
-                  <div className="cat" style={{ margin: '4px 8px 8px' }}>Topics in {selectedSubject.title}</div>
+                <div className="so-popover" style={{ left: 24, right: 'auto', top: 60, width: 340, maxHeight: 400, overflowY: 'auto' }}>
+                  <div className="cat" style={{ margin: '4px 8px 8px' }}>
+                    Topics in {selectedSubject.title} ({selectedSubject.topics.length})
+                  </div>
                   {selectedSubject.topics.map((t, i) => (
                     <button
                       key={t.id}
@@ -458,11 +477,19 @@ export function RoadmapPage() {
                         setTopicMenuOpen(false);
                       }}
                     >
-                      <span className="f12 muted num" style={{ width: 20 }}>{i + 1}.</span>
-                      <span className="grow">{t.title}</span>
-                      {t.completedAt && <Check size={14} style={{ color: 'var(--g)' }} />}
+                      <span className="f12 muted num" style={{ width: 20, flexShrink: 0 }}>{i + 1}.</span>
+                      <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+                      {t.completedAt && <Check size={14} style={{ color: 'var(--g)', flexShrink: 0 }} />}
                     </button>
                   ))}
+                  <div style={{ height: 1, background: 'var(--line)', margin: '6px 0' }} />
+                  <Link
+                    to={`/interviews?subject=${encodeURIComponent(selectedSubject.title)}&topicId=${encodeURIComponent(selectedTopic.id)}`}
+                    className="so-menu-item"
+                    onClick={() => setTopicMenuOpen(false)}
+                  >
+                    <ListChecks size={14} /> Practice topic interview questions
+                  </Link>
                 </div>
               )}
 
@@ -642,8 +669,17 @@ export function RoadmapPage() {
 
             {nextTopic && (
               <div className="between nexttopic">
-                <span className="f13 muted">Next topic</span>
-                <button type="button" className="fl gap10 med" onClick={() => setSelectedTopicId(nextTopic.id)}>
+                <span className="f13 muted">{nextTopicCrossesSubject && nextSubject ? `Next subject · ${nextSubject.title}` : 'Next topic'}</span>
+                <button
+                  type="button"
+                  className="fl gap10 med"
+                  onClick={() => {
+                    if (nextTopicCrossesSubject && nextSubject) {
+                      setSelectedSubjectId(nextSubject.id);
+                    }
+                    setSelectedTopicId(nextTopic.id);
+                  }}
+                >
                   {nextTopic.title}
                   <ArrowRight size={17} strokeWidth={1.75} className="ico" />
                 </button>
@@ -665,6 +701,18 @@ export function RoadmapPage() {
               <span className="so-badge">Watched: {selectedTopic.watchedCompleted ? 'Yes' : 'Pending'}</span>
               <span className="so-badge">Practical evidence: {selectedTopic.practicalVerified ? 'Verified' : 'Required'}</span>
               <span className="so-badge">Self-check: {selectedTopic.assessmentPassed ? 'Passed' : 'Pending'}</span>
+              <span className={`so-badge ${selectedTopic.difficulty === 'BEGINNER' ? 'easy' : selectedTopic.difficulty === 'INTERMEDIATE' ? 'medium' : 'hard'}`}>
+                {selectedTopic.difficulty}
+              </span>
+              {selectedSubject && (
+                <Link
+                  to={`/interviews?subject=${encodeURIComponent(selectedSubject.title)}&topicId=${encodeURIComponent(selectedTopic.id)}`}
+                  className="so-badge topic"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Interview prep →
+                </Link>
+              )}
             </div>
             {selectedTopic.measurableOutcome && (
               <div className="card" style={{ padding: 14, marginBottom: 12 }}>
@@ -793,16 +841,34 @@ export function RoadmapPage() {
               </a>
               <button
                 type="button"
-                className="btn sm"
+                className="btn primary sm"
+                disabled={syncBusy}
                 onClick={async () => {
-                  await apiFetch('/api/roadmaps/import-starter', { method: 'POST' });
-                  refresh();
-                  setEditPathOpen(false);
+                  setSyncBusy(true);
+                  setSyncMessage(null);
+                  try {
+                    const res = await apiFetch<{
+                      stats?: { addedSubjects: number; addedTopics: number; addedResources: number; addedQuestions: number };
+                    }>('/api/roadmaps/import-starter', { method: 'POST' });
+                    if (res.stats) {
+                      setSyncMessage(
+                        `Synced: +${res.stats.addedSubjects} subjects, +${res.stats.addedTopics} topics, +${res.stats.addedResources} resources (incl. GeeksforGeeks), +${res.stats.addedQuestions} interview questions. Existing progress preserved.`
+                      );
+                    } else {
+                      setSyncMessage('Roadmap synced with full DevOps starter curriculum.');
+                    }
+                    refresh();
+                  } finally {
+                    setSyncBusy(false);
+                  }
                 }}
               >
-                Import full DevOps starter path
+                {syncBusy ? 'Syncing…' : 'Sync full DevOps roadmap & GeeksforGeeks links'}
               </button>
             </div>
+            {syncMessage && (
+              <div className="so-notice" role="status" style={{ marginBottom: 14 }}>{syncMessage}</div>
+            )}
 
             <div className="card" style={{ padding: 14 }}>
               <strong className="f13 fl gap6"><Upload size={14} /> Import roadmap JSON</strong>
@@ -854,9 +920,27 @@ export function RoadmapPage() {
                 <label className="so-label" htmlFor="nt-sum">Summary</label>
                 <textarea id="nt-sum" className="so-textarea" rows={3} value={newTopicSummary} onChange={(e) => setNewTopicSummary(e.target.value)} />
               </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="so-field-group">
+                  <label className="so-label" htmlFor="nt-mins">Estimated minutes</label>
+                  <input id="nt-mins" type="number" min={15} max={480} step={15} className="so-input" value={newTopicMins} onChange={(e) => setNewTopicMins(Number(e.target.value))} />
+                </div>
+                <div className="so-field-group">
+                  <label className="so-label" htmlFor="nt-diff">Difficulty</label>
+                  <select id="nt-diff" className="so-select" value={newTopicDifficulty} onChange={(e) => setNewTopicDifficulty(e.target.value as typeof newTopicDifficulty)}>
+                    <option value="BEGINNER">Beginner</option>
+                    <option value="INTERMEDIATE">Intermediate</option>
+                    <option value="ADVANCED">Advanced</option>
+                  </select>
+                </div>
+              </div>
               <div className="so-field-group">
-                <label className="so-label" htmlFor="nt-mins">Estimated minutes</label>
-                <input id="nt-mins" type="number" min={15} max={480} step={15} className="so-input" value={newTopicMins} onChange={(e) => setNewTopicMins(Number(e.target.value))} />
+                <label className="so-label" htmlFor="nt-doc">Official docs URL (optional)</label>
+                <input id="nt-doc" type="url" className="so-input" value={newTopicDocUrl} onChange={(e) => setNewTopicDocUrl(e.target.value)} placeholder="https://..." />
+              </div>
+              <div className="so-field-group">
+                <label className="so-label" htmlFor="nt-gfg">GeeksforGeeks link (optional)</label>
+                <input id="nt-gfg" type="url" className="so-input" value={newTopicGfgUrl} onChange={(e) => setNewTopicGfgUrl(e.target.value)} placeholder="https://www.geeksforgeeks.org/..." />
               </div>
               <div className="between">
                 <button type="button" className="btn" onClick={() => setAddTopicOpen(false)}>Cancel</button>

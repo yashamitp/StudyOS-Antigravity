@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '@studyos/db';
-import { seedStarterDevOpsCurriculum } from '@studyos/db/starter';
+import { syncStarterDevOpsCurriculum } from '@studyos/db/starter';
 import { requireAuth } from '../middleware/requireAuth.js';
 import { env } from '../env.js';
 import { sanitizeSafeUrl } from '../sanitize.js';
@@ -104,8 +104,8 @@ export async function registerCurriculumRoutes(app: FastifyInstance) {
 
   app.post('/api/roadmaps/import-starter', { preHandler: requireAuth }, async (req, reply) => {
     const { user } = req.authCtx!;
-    const roadmap = await seedStarterDevOpsCurriculum(prisma, user.id);
-    return reply.status(201).send({ roadmap });
+    const { roadmap, stats } = await syncStarterDevOpsCurriculum(prisma, user.id);
+    return reply.status(201).send({ roadmap, stats });
   });
 
   app.get('/api/roadmaps/:id/export', { preHandler: requireAuth }, async (req, reply) => {
@@ -208,9 +208,34 @@ export async function registerCurriculumRoutes(app: FastifyInstance) {
       difficulty?: string;
       estimatedMinutes?: number;
       isOptional?: boolean;
+      gfgUrl?: string;
+      docUrl?: string;
       steps?: Array<{ title: string; kind: string; estimatedMinutes?: number; required?: boolean }>;
     };
     const count = await prisma.topic.count({ where: { subjectId: sub.id } });
+    const safeGfg = sanitizeSafeUrl(body.gfgUrl);
+    const safeDoc = sanitizeSafeUrl(body.docUrl);
+    const initialResources: Array<{ userId: string; title: string; subtitle: string; url: string; kind: string; iconColor: string }> = [];
+    if (safeDoc) {
+      initialResources.push({
+        userId: user.id,
+        title: `${body.title} documentation`,
+        subtitle: `${sub.title} reference`,
+        url: safeDoc,
+        kind: 'DOC',
+        iconColor: 'accent',
+      });
+    }
+    if (safeGfg) {
+      initialResources.push({
+        userId: user.id,
+        title: `${body.title} — GeeksforGeeks`,
+        subtitle: 'GeeksforGeeks tutorial',
+        url: safeGfg,
+        kind: 'ARTICLE',
+        iconColor: 'g',
+      });
+    }
     const topic = await prisma.topic.create({
       data: {
         subjectId: sub.id,
@@ -239,8 +264,9 @@ export async function registerCurriculumRoutes(app: FastifyInstance) {
             sortOrder: idx,
           })),
         },
+        ...(initialResources.length > 0 ? { resources: { create: initialResources } } : {}),
       },
-      include: { steps: { orderBy: { sortOrder: 'asc' } } },
+      include: { steps: { orderBy: { sortOrder: 'asc' } }, resources: true },
     });
     return reply.status(201).send({ topic });
   });
